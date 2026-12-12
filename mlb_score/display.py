@@ -42,6 +42,8 @@ def _color_enabled() -> bool:
     Honors the NO_COLOR convention (set to any value, including empty)
     and auto-disables when stdout is not a terminal (e.g. piped output).
     """
+    # Evaluated per call (cheap: a dict lookup plus isatty) so tests can
+    # monkeypatch the environment between calls; do not cache.
     if "NO_COLOR" in os.environ:
         return False
     try:
@@ -64,11 +66,12 @@ def _score_string(game: Game) -> str:
 
 
 def _searched_team_won(game: Game, team: str) -> bool:
-    team_lower = team.lower()
-    searched_is_away = team_lower in game.away_team.team.name.lower()
-    return (searched_is_away and game.winner == game.away_team.team) or (
-        not searched_is_away and game.winner == game.home_team.team
-    )
+    side = game.searched_side(team)
+    if side == "away":
+        return game.winner == game.away_team.team
+    if side == "home":
+        return game.winner == game.home_team.team
+    return False
 
 
 def _matchup_string(game: Game) -> str:

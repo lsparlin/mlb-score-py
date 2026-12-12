@@ -27,10 +27,6 @@ class TeamInfo:
     name: str
     abbreviation: str = ""
 
-    @property
-    def display_name(self) -> str:
-        return self.name
-
 
 @dataclass(frozen=True)
 class TeamScore:
@@ -40,14 +36,6 @@ class TeamScore:
     score: int = 0
     is_winner: Optional[bool] = None
     is_home: bool = False
-
-    @property
-    def status(self) -> str:
-        if self.is_winner is True:
-            return "WIN"
-        if self.is_winner is False:
-            return "LOSS"
-        return ""
 
 
 @dataclass(frozen=True)
@@ -71,6 +59,19 @@ class Game:
             return self.home_team.team
         return None
 
+    def searched_side(self, team_name: str) -> Optional[str]:
+        """Return "away" or "home" for the side whose team name contains team_name.
+
+        Matching is case-insensitive substring; the away side takes precedence
+        when both names match. Returns None when neither team matches.
+        """
+        needle = team_name.lower()
+        if needle in self.away_team.team.name.lower():
+            return "away"
+        if needle in self.home_team.team.name.lower():
+            return "home"
+        return None
+
 
 @dataclass
 class Schedule:
@@ -92,15 +93,9 @@ class Schedule:
     @classmethod
     def for_team(cls, games_by_date: dict[date, list[Game]], team_name: str) -> "Schedule":
         """Build a Schedule containing only games matching the given team name."""
-        team_name_lower = team_name.lower()
         schedule = cls()
         for lookup_date, games in games_by_date.items():
-            team_games = [
-                game
-                for game in games
-                if team_name_lower in game.away_team.team.name.lower()
-                or team_name_lower in game.home_team.team.name.lower()
-            ]
+            team_games = [game for game in games if game.searched_side(team_name) is not None]
             if team_games:
                 schedule.games_by_date[lookup_date] = team_games
         return schedule

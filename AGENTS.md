@@ -21,6 +21,7 @@ uv run mlb-score <team> [-d YYYY-MM-DD] [--today] [-n <days>]
 mlb_score/
 ├── __init__.py      # public API surface (MlbClient, Game, GameState, TeamInfo, etc.)
 ├── client.py        # MLB Stats API client (MlbClient class, fetch_schedule, fetch_date_range)
+├── errors.py        # Exception taxonomy (ApiError, UserError)
 ├── models.py        # Game, TeamInfo, TeamScore, GameState dataclasses/enums; Schedule.for_team filtering
 ├── parser.py        # JSON-to-model parsing (raw API JSON → typed models)
 ├── display.py       # ANSI color formatting and printing
@@ -32,7 +33,10 @@ mlb_score/
 
 - Uses `https://statsapi.mlb.com/api/v1/schedule` — no API key needed
 - Python 3.9+, stdlib only (no runtime dependencies)
-- API exposed via `MlbClient` class (`fetch_schedule`, `fetch_date_range`)
+- API exposed via `MlbClient` class (`fetch_schedule`, `fetch_date_range`); exceptions
+  live in `errors.py` (`ApiError` for transport, `UserError` for bad input)
+- Team matching is centralized in `Game.searched_side()` (case-insensitive substring,
+  away side wins ties); both `Schedule.for_team` and display use it
 - ANSI color output: cyan headers, green WIN/red LOSS, dimmed metadata
 - CLI entry point installed as `mlb-score` via `[project.scripts]`
 

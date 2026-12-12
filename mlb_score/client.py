@@ -1,7 +1,7 @@
-"""HTTP transport for the MLB Stats API. Owns network errors and date-range iteration.
+"""HTTP transport for the MLB Stats API. Owns date-range iteration and network failures.
 
 JSON-to-model parsing is delegated entirely to parser.py; this module has no knowledge
-of the API response schema.
+of the API response schema. Exceptions live in errors.py.
 """
 
 from __future__ import annotations
@@ -11,23 +11,12 @@ from datetime import date, timedelta
 from typing import Any
 from urllib.request import Request, urlopen
 
+from mlb_score.errors import ApiError
 from mlb_score.models import Game
 from mlb_score.parser import parse_games, parse_games_by_date
 
 MLB_API = "https://statsapi.mlb.com/api/v1/schedule?sportId=1&date={date}"
 MLB_API_RANGE = "https://statsapi.mlb.com/api/v1/schedule?sportId=1&startDate={start}&endDate={end}"
-
-
-class ApiError(Exception):
-    """Raised when the MLB API request fails."""
-
-    pass
-
-
-class UserError(Exception):
-    """Raised when user-provided input is invalid."""
-
-    pass
 
 
 class MlbClient:

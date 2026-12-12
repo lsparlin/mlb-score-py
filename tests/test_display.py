@@ -195,6 +195,14 @@ def test_format_game_win_loss_reflects_searched_team_away_loss(astros_vs_guardia
     assert "WIN" not in result
 
 
+def test_format_game_win_loss_no_match_shows_loss(astros_vs_guardians):
+    """A team matching neither side never shows WIN, even when the home team won
+    (unreachable via the CLI, which filters first)."""
+    result = format_game(astros_vs_guardians, team="yankees")
+    assert "LOSS" in result
+    assert "WIN" not in result
+
+
 def test_format_game_no_ansi_when_no_color_set(monkeypatch, cardinals_beat_dodgers):
     """NO_COLOR in the environment disables ANSI codes even on a TTY."""
 

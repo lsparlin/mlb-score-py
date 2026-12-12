@@ -55,6 +55,8 @@ def parse_game(raw: dict[str, Any]) -> Game:
     teams = raw.get("teams", {})
     status = raw.get("status", {})
     code = status.get("statusCode")
+    # Unknown or missing codes fall back to SCHEDULED so new or unexpected API
+    # status values degrade gracefully instead of crashing the CLI.
     state = MLB_STATUS_CODE_MAP.get(code, GameState.SCHEDULED)
     return Game(
         away_team=parse_team(teams, "away"),

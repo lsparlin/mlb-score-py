@@ -1,12 +1,37 @@
 """Integration tests for CLI entry point."""
 
+from contextlib import contextmanager
 from datetime import date, timedelta
 from unittest.mock import patch
 
+import pytest
+
 from mlb_score.cli import main, parse_args
-from mlb_score.client import ApiError
-from mlb_score.models import Game
-from tests.conftest import load_fixture
+from mlb_score.errors import ApiError
+from mlb_score.parser import parse_games
+from tests.helpers import load_fixture
+
+
+def _cardinals_games():
+    """Parsed games from the 2026-04-21 fixture (Cardinals play that day)."""
+    return parse_games(load_fixture("schedule_2026-04-21.json"))
+
+
+@contextmanager
+def mocked_client(games_by_date=None, side_effect=None):
+    """Patch mlb_score.cli.MlbClient; yield the mock client instance.
+
+    games_by_date becomes fetch_date_range's return value; side_effect
+    (e.g. ApiError) replaces it when given.
+    """
+    with patch("mlb_score.cli.MlbClient") as mock_cls:
+        client = mock_cls.return_value
+        if side_effect is not None:
+            client.fetch_date_range.side_effect = side_effect
+        else:
+            client.fetch_date_range.return_value = games_by_date or {}
+        yield client
+
 
 # --- Argument parsing ---
 
@@ -36,8 +61,6 @@ def test_parse_args_with_today():
 
 
 def test_parse_args_today_and_date_are_mutually_exclusive():
-    import pytest
-
     with pytest.raises(SystemExit):
         parse_args(["Cardinals", "--today", "-d", "2026-04-25"])
 
@@ -46,26 +69,7 @@ def test_parse_args_today_and_date_are_mutually_exclusive():
 
 
 def test_main_returns_zero_on_success(capsys):
-    raw = load_fixture("schedule_2026-04-21.json")
-    import json
-    from unittest.mock import MagicMock
-
-    def fake_fetch_schedule(date_str: str):
-        from mlb_score.client import MlbClient
-
-        client = MlbClient()
-        with patch("mlb_score.client.urlopen") as mock_urlopen:
-            mock_urlopen.return_value.__enter__ = lambda s: MagicMock(
-                read=lambda: json.dumps(raw).encode()
-            )
-            mock_urlopen.return_value.__exit__ = lambda s, *a: None
-            return client.fetch_schedule(date_str)
-
-    with patch("mlb_score.cli.MlbClient") as mock_client_cls:
-        mock_client = mock_client_cls.return_value
-        mock_client.fetch_date_range.return_value = {
-            date(2026, 4, 21): fake_fetch_schedule("2026-04-21")
-        }
+    with mocked_client({date(2026, 4, 21): _cardinals_games()}):
         code = main(["Cardinals", "-d", "2026-04-21"])
 
     assert code == 0
@@ -74,30 +78,7 @@ def test_main_returns_zero_on_success(capsys):
 
 
 def test_main_returns_zero_with_multiple_days(capsys):
-    raw = load_fixture("schedule_2026-04-21.json")
-    import json
-    from unittest.mock import MagicMock
-
-    def fake_fetch(date_str: str):
-        from mlb_score.client import MlbClient
-
-        client = MlbClient()
-        with patch("mlb_score.client.urlopen") as mock_urlopen:
-            mock_urlopen.return_value.__enter__ = lambda s: MagicMock(
-                read=lambda: json.dumps(raw).encode()
-            )
-            mock_urlopen.return_value.__exit__ = lambda s, *a: None
-            return client.fetch_schedule(date_str)
-
-    games_21 = fake_fetch("2026-04-21")
-    games_20: list[Game] = []
-
-    with patch("mlb_score.cli.MlbClient") as mock_client_cls:
-        mock_client = mock_client_cls.return_value
-        mock_client.fetch_date_range.return_value = {
-            date(2026, 4, 21): games_21,
-            date(2026, 4, 20): games_20,
-        }
+    with mocked_client({date(2026, 4, 21): _cardinals_games(), date(2026, 4, 20): []}):
         code = main(["Cardinals", "-d", "2026-04-21", "-n", "2"])
 
     assert code == 0
@@ -107,9 +88,7 @@ def test_main_returns_zero_with_multiple_days(capsys):
 
 
 def test_main_returns_one_when_no_games(capsys):
-    with patch("mlb_score.cli.MlbClient") as mock_client_cls:
-        mock_client = mock_client_cls.return_value
-        mock_client.fetch_date_range.return_value = {}
+    with mocked_client({}):
         code = main(["Cardinals"])
 
     assert code == 1
@@ -118,8 +97,7 @@ def test_main_returns_one_when_no_games(capsys):
 
 
 def test_main_no_games_message_reflects_range(capsys):
-    with patch("mlb_score.cli.MlbClient") as mock_client_cls:
-        mock_client_cls.return_value.fetch_date_range.return_value = {}
+    with mocked_client({}):
         code = main(["Cardinals", "-n", "3"])
 
     assert code == 1
@@ -133,9 +111,7 @@ def test_main_no_games_message_reflects_range(capsys):
 
 
 def test_main_returns_one_on_api_error(capsys):
-    with patch("mlb_score.cli.MlbClient") as mock_client_cls:
-        mock_client = mock_client_cls.return_value
-        mock_client.fetch_date_range.side_effect = ApiError("network failure")
+    with mocked_client(side_effect=ApiError("network failure")):
         code = main(["Cardinals"])
 
     assert code == 1
@@ -144,58 +120,25 @@ def test_main_returns_one_on_api_error(capsys):
     assert "network failure" in captured.err
 
 
-# --- main() --today flag ---
+# --- main() date resolution ---
 
 
 def test_main_with_today_uses_current_date():
-    with patch("mlb_score.cli.MlbClient") as mock_client_cls:
-        mock_client = mock_client_cls.return_value
-        mock_client.fetch_date_range.return_value = {}
+    with mocked_client() as client:
         main(["Cardinals", "--today"])
 
-    call_args = mock_client.fetch_date_range.call_args
-    target_date = call_args[0][0]
+    target_date = client.fetch_date_range.call_args[0][0]
     assert target_date == date.today()
-
-
-# --- main() uses yesterday by default ---
 
 
 def test_main_defaults_to_yesterday():
     """Without -d flag, target date is yesterday."""
-    raw = load_fixture("schedule_2026-04-21.json")
-    import json
-    from unittest.mock import MagicMock
-
-    call_log = []
-
-    def fake_fetch(target_date, days=1):
-        call_log.append((target_date, days))
-        from mlb_score.client import MlbClient
-
-        client = MlbClient()
-        with patch("mlb_score.client.urlopen") as mock_urlopen:
-            mock_urlopen.return_value.__enter__ = lambda s: MagicMock(
-                read=lambda: json.dumps(raw).encode()
-            )
-            mock_urlopen.return_value.__exit__ = lambda s, *a: None
-            result = {}
-            for i in range(days):
-                lookup_date = target_date - timedelta(days=i)
-                games = client.fetch_schedule(lookup_date.isoformat())
-                if games:
-                    result[lookup_date] = games
-            return result
-
-    with patch("mlb_score.cli.MlbClient") as mock_client_cls:
-        mock_client = mock_client_cls.return_value
-        mock_client.fetch_date_range.side_effect = fake_fetch
+    with mocked_client() as client:
         main(["Cardinals"])
 
-    assert len(call_log) == 1
-    target_date, _ = call_log[0]
-    # Should be yesterday (not today)
-    assert target_date < date.today()
+    target_date, days = client.fetch_date_range.call_args[0]
+    assert target_date == date.today() - timedelta(days=1)
+    assert days == 1
 
 
 # --- main() input validation ---
