@@ -28,7 +28,6 @@ class MlbClient:
     def fetch_schedule(self, date_str: str) -> list[Game]:
         """Fetch and parse all games for a single date (YYYY-MM-DD).
 
-        Single-date convenience for library users; the CLI fetches via fetch_date_range.
         Raises ApiError on network or HTTP failures.
         """
         return parse_games(self._fetch_raw(date_str))

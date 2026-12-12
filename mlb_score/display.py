@@ -41,10 +41,9 @@ def _color_enabled() -> bool:
 
     Honors the NO_COLOR convention (set to any value, including empty)
     and auto-disables when stdout is not a terminal (e.g. piped output).
-
-    Evaluated per call (a dict lookup plus an isatty syscall) so callers and
-    tests can change the environment between calls; do not cache.
     """
+    # Evaluated per call (cheap: a dict lookup plus isatty) so tests can
+    # monkeypatch the environment between calls; do not cache.
     if "NO_COLOR" in os.environ:
         return False
     try:

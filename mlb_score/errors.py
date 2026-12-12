@@ -1,6 +1,6 @@
 """Exception taxonomy for mlb-score.
 
-ApiError: transport, HTTP, or response-parsing failures from the MLB Stats API.
+ApiError: transport, HTTP, or invalid-JSON failures from the MLB Stats API.
 UserError: invalid user-provided input (bad date, non-positive day count).
 """
 
