@@ -234,6 +234,27 @@ def test_fetch_schedule_raises_api_error_on_connection_reset():
         assert "2026-04-21" in str(exc_info.value)
 
 
+def test_fetch_schedule_raises_api_error_on_incomplete_read():
+    """IncompleteRead is an HTTPException, not an OSError — still wrapped as ApiError."""
+    client = MlbClient()
+    error = http.client.IncompleteRead(b'{"dates": [{"games": [')
+    with patch("mlb_score.client.urlopen", side_effect=error):
+        with pytest.raises(ApiError) as exc_info:
+            client.fetch_schedule("2026-04-21")
+        assert "2026-04-21" in str(exc_info.value)
+        assert exc_info.value.__cause__ is error
+
+
+def test_fetch_schedule_raises_api_error_on_invalid_utf8():
+    """Response bytes that fail .decode() raise ApiError instead of UnicodeDecodeError."""
+    client = MlbClient()
+    with patched_urlopen(b"\xff\xfe not valid utf-8"):
+        with pytest.raises(ApiError) as exc_info:
+            client.fetch_schedule("2026-04-21")
+        assert "2026-04-21" in str(exc_info.value)
+        assert isinstance(exc_info.value.__cause__, UnicodeDecodeError)
+
+
 def test_parse_games_by_date_groups_multiple_dates():
     """parse_games_by_date groups games from each dates[] entry under its date."""
     raw = {
