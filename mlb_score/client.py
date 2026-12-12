@@ -6,6 +6,7 @@ of the API response schema. Exceptions live in errors.py.
 
 from __future__ import annotations
 
+import http.client
 import json
 from datetime import date, timedelta
 from typing import Any
@@ -70,5 +71,12 @@ class MlbClient:
         except OSError as e:
             # URLError, socket timeouts, connection resets, TLS failures, etc.
             raise ApiError(f"Error fetching data for {context}: {e}") from e
+        except http.client.HTTPException as e:
+            # Protocol-level failures that are not OSErrors, e.g. IncompleteRead,
+            # BadStatusLine when the connection drops mid-response.
+            raise ApiError(f"Error fetching data for {context}: {e}") from e
+        except UnicodeDecodeError as e:
+            # Response bytes that are not valid text, before JSON parsing starts.
+            raise ApiError(f"Invalid response from MLB API for {context}: {e}") from e
         except json.JSONDecodeError as e:
             raise ApiError(f"Invalid response from MLB API for {context}: {e}") from e
