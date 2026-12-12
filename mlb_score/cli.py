@@ -9,8 +9,9 @@ import argparse
 import sys
 from datetime import date, timedelta
 
-from mlb_score.client import ApiError, MlbClient, UserError
+from mlb_score.client import MlbClient
 from mlb_score.display import date_label, print_no_results, print_results
+from mlb_score.errors import ApiError, UserError
 from mlb_score.models import Schedule
 
 
@@ -69,20 +70,17 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         target_date = resolve_target_date(args)
+        if args.days < 1:
+            raise UserError("Days must be a positive integer.")
     except UserError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
     try:
-        if args.days < 1:
-            raise UserError("Days must be a positive integer.")
         client = MlbClient()
         games_by_date = client.fetch_date_range(target_date, args.days)
     except ApiError as e:
         print(f"{e}", file=sys.stderr)
-        return 1
-    except UserError as e:
-        print(f"Error: {e}", file=sys.stderr)
         return 1
 
     schedule = Schedule.for_team(games_by_date, args.team)

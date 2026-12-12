@@ -4,14 +4,15 @@ import http.client
 import json
 import socket
 from datetime import date
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
-from mlb_score.client import ApiError, MlbClient
+from mlb_score.client import MlbClient
+from mlb_score.errors import ApiError
 from mlb_score.models import Game, GameState
 from mlb_score.parser import parse_game, parse_games, parse_games_by_date, parse_team
-from tests.conftest import load_fixture
+from tests.helpers import fixture_bytes, load_fixture, patched_urlopen
 
 
 def test_fetch_schedule_raises_api_error_on_network_failure():
@@ -28,11 +29,7 @@ def test_fetch_schedule_raises_api_error_on_network_failure():
 def test_fetch_schedule_empty_date_returns_empty_list():
     """fetch_schedule returns an empty list when the API has no games for the date."""
     client = MlbClient()
-    with patch("mlb_score.client.urlopen") as mock_urlopen:
-        mock_urlopen.return_value.__enter__ = lambda s: MagicMock(
-            read=lambda: b'{"dates": [{"games": []}]}'
-        )
-        mock_urlopen.return_value.__exit__ = lambda s, *a: None
+    with patched_urlopen(b'{"dates": [{"games": []}]}'):
         games = client.fetch_schedule("2026-04-21")
     assert games == []
 
@@ -40,9 +37,7 @@ def test_fetch_schedule_empty_date_returns_empty_list():
 def test_fetch_schedule_empty_dates_array_returns_empty_list():
     """fetch_schedule handles an empty dates array gracefully."""
     client = MlbClient()
-    with patch("mlb_score.client.urlopen") as mock_urlopen:
-        mock_urlopen.return_value.__enter__ = lambda s: MagicMock(read=lambda: b'{"dates": []}')
-        mock_urlopen.return_value.__exit__ = lambda s, *a: None
+    with patched_urlopen(b'{"dates": []}'):
         games = client.fetch_schedule("2026-04-21")
     assert games == []
 
@@ -50,9 +45,7 @@ def test_fetch_schedule_empty_dates_array_returns_empty_list():
 def test_fetch_date_range_includes_all_queried_dates_even_when_api_returns_none():
     """Every queried date appears in the result, even if the API omits it."""
     client = MlbClient()
-    with patch("mlb_score.client.urlopen") as mock_urlopen:
-        mock_urlopen.return_value.__enter__ = lambda s: MagicMock(read=lambda: b'{"dates": []}')
-        mock_urlopen.return_value.__exit__ = lambda s, *a: None
+    with patched_urlopen(b'{"dates": []}'):
         results = client.fetch_date_range(date(2026, 4, 21), days=3)
 
     assert sorted(results.keys()) == [
@@ -67,9 +60,7 @@ def test_fetch_date_range_includes_all_queried_dates_even_when_api_returns_none(
 def test_fetch_date_range_single_day():
     """Default days=1 returns only the target date."""
     client = MlbClient()
-    with patch("mlb_score.client.urlopen") as mock_urlopen:
-        mock_urlopen.return_value.__enter__ = lambda s: MagicMock(read=lambda: b'{"dates": []}')
-        mock_urlopen.return_value.__exit__ = lambda s, *a: None
+    with patched_urlopen(b'{"dates": []}'):
         results = client.fetch_date_range(date(2026, 4, 21))
 
     assert len(results) == 1
@@ -88,17 +79,10 @@ def test_fetch_schedule_api_error_preserves_cause():
         assert exc_info.value.__cause__ is not None
 
 
-def test_fetch_schedule_parses_games_into_models(schedule_raw):
+def test_fetch_schedule_parses_games_into_models():
     """fetch_schedule returns fully instantiated Game models."""
     client = MlbClient()
-    with patch("mlb_score.client.urlopen") as mock_urlopen:
-        raw_json = load_fixture("schedule_2026-04-21.json")
-        import json
-
-        mock_urlopen.return_value.__enter__ = lambda s: MagicMock(
-            read=lambda: json.dumps(raw_json).encode()
-        )
-        mock_urlopen.return_value.__exit__ = lambda s, *a: None
+    with patched_urlopen(fixture_bytes("schedule_2026-04-21.json")):
         games = client.fetch_schedule("2026-04-21")
 
     assert isinstance(games, list)
@@ -111,9 +95,7 @@ def test_fetch_schedule_parses_games_into_models(schedule_raw):
 def test_fetch_schedule_raises_api_error_on_invalid_json():
     """Non-JSON responses (e.g. 502) raise ApiError with context."""
     client = MlbClient()
-    with patch("mlb_score.client.urlopen") as mock_urlopen:
-        mock_urlopen.return_value.__enter__ = lambda s: MagicMock(read=lambda: b"Not Found")
-        mock_urlopen.return_value.__exit__ = lambda s, *a: None
+    with patched_urlopen(b"Not Found"):
         with pytest.raises(ApiError) as exc_info:
             client.fetch_schedule("2026-04-21")
         assert "2026-04-21" in str(exc_info.value)
@@ -122,16 +104,9 @@ def test_fetch_schedule_raises_api_error_on_invalid_json():
 def test_fetch_schedule_handles_null_dates_entry():
     """If dates[0] is None, return empty list instead of crashing."""
     client = MlbClient()
-    with patch("mlb_score.client.urlopen") as mock_urlopen:
-        mock_urlopen.return_value.__enter__ = lambda s: MagicMock(read=lambda: b'{"dates": [null]}')
-        mock_urlopen.return_value.__exit__ = lambda s, *a: None
+    with patched_urlopen(b'{"dates": [null]}'):
         games = client.fetch_schedule("2026-04-21")
     assert games == []
-
-
-@pytest.fixture
-def schedule_raw():
-    return load_fixture("schedule_2026-04-21.json")
 
 
 # --- parser ---
@@ -304,10 +279,7 @@ def test_fetch_date_range_uses_single_api_call():
     """fetch_date_range makes exactly one API request covering the full range."""
     raw = load_fixture("schedule_2026-04-21.json")
     client = MlbClient()
-    with patch("mlb_score.client.urlopen") as mock_urlopen:
-        body = json.dumps(raw).encode()
-        mock_urlopen.return_value.__enter__ = lambda s: MagicMock(read=lambda: body)
-        mock_urlopen.return_value.__exit__ = lambda s, *a: None
+    with patched_urlopen(json.dumps(raw).encode()) as mock_urlopen:
         results = client.fetch_date_range(date(2026, 4, 21), days=3)
 
     assert mock_urlopen.call_count == 1
